@@ -3,7 +3,7 @@
 [FanControl](https://github.com/Rem0o/FanControl.Releases) plugin for the **Intel ThinkPad T14 Gen 5** (machine types 21ML and 21MM): fan speed, CPU temperature and fan control through the embedded controller (EC).
 
 > [!WARNING]
-> **Work in progress.** Version 0.3 reaches the EC through a different interface than 0.2 and has not been proven on hardware yet. It is read-only unless you enable control. Do not use 0.2.x, see below.
+> **Work in progress, tested on one laptop.** Version 0.3 passed the hardware test below, but sleep and longer everyday use are not proven yet. There is no release. It is read-only until the test has passed on your machine. Do not use 0.2.x, see below.
 
 ## Which EC interface
 
@@ -18,7 +18,11 @@ ThinkPads expose the EC on two port pairs:
 
 **Since 0.3 it uses only `0x1600`/`0x1604`,** through PawnIO's signed `LpcThinkpadEC` module, with no fallback to the old pair. [coreboot](https://github.com/coreboot/coreboot/blob/main/src/mainboard/lenovo/x230/smihandler.c) uses this window on ThinkPads "to prevent races with userspace", and [TPFanCtrl2](https://github.com/Shuzhengz/TPFanCtrl2) tries it first. This laptop's DSDT reserves the port range.
 
-Still open: whether the window behaves on this model, and whether Lenovo's own software or firmware uses it too.
+Test result on 21MMS42N00 (25 Dec 2026, `verify.ps1`): about 492,000 register reads through the window with none bad, while Windows read the battery 8,636 times without a dropout or an implausible value. After the controlling process was killed at full speed, the watchdog restored firmware auto in 0.2 s.
+
+An earlier run, started with the fan stopped, had 1,739 bad rounds out of 225,795. The cause is not confirmed; implausible RPM values while the fan spins up are the best guess.
+
+Still open: sleep, longer use, and whether Lenovo's own software or firmware uses the window too.
 
 ## Build and install
 
