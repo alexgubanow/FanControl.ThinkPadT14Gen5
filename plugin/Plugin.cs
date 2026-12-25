@@ -46,10 +46,7 @@ namespace ThinkPadT14Gen5
                 _lock = new EcLock();
                 _ports = new PawnIoEcPorts();
                 var fan = new FanRegisters(new Ec(_ports));
-                bool good = false;
-                string seen = "EC mutex busy";
-                _lock.Run(1000, () => good = fan.LooksRight(out seen));
-                if (!good) throw new InvalidOperationException("unexpected register values: " + seen);
+                if (!fan.WaitUntilPlausible(_lock, out string seen)) throw new InvalidOperationException("unexpected register values: " + seen);
                 _fan = fan;
                 Log("EC window 0x1600: " + seen);
             }
@@ -66,6 +63,7 @@ namespace ThinkPadT14Gen5
                 {
                     var watchdog = _watchdog = new WatchdogLink();
                     _governor = new Governor(_fan, () => watchdog.Alive ? null : "watchdog not running", Log);
+                    Guarded(1000, _governor.AdoptLeftover);
                     _sleep = new SleepNotifier(OnSleep);
                     Log("ready with control on " + product);
                 }
@@ -190,10 +188,10 @@ namespace ThinkPadT14Gen5
             // FanControl looks sensors up as "<plugin name>/<sensor id>".
             public string PairedFanSensorId => _plugin.Name + "/" + _plugin._rpm.Id;
 
-            // Echo the request: FanControl compares it with its own command to detect outside interference.
+            // The request while it is applied, blank while the firmware is in charge.
             public override float? Value
             {
-                get { lock (_plugin._gate) return _plugin._governor?.Wanted; }
+                get { lock (_plugin._gate) return _plugin._governor?.Active == true ? _plugin._governor.Wanted : null; }
                 set { }
             }
 

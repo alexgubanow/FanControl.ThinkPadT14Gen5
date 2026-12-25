@@ -1,0 +1,7 @@
+<!-- EC access code, compiled into every program here, with PawnIO's signed module embedded. -->
+<Project>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)*.cs" LinkBase="shared" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)../third_party/LpcThinkpadEC.bin" LogicalName="LpcThinkpadEC.bin" />
+  </ItemGroup>
+</Project>

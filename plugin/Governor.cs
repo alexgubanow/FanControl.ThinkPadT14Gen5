@@ -7,7 +7,7 @@ namespace ThinkPadT14Gen5
     /// The veto returns a reason not to control the fan, or null.
     /// While nothing is requested it never writes to the EC.
     /// </summary>
-    public sealed class Governor
+    sealed class Governor
     {
         public const int HotC = 92, CoolC = 82;
         const int MaxMisses = 3;
@@ -20,7 +20,7 @@ namespace ThinkPadT14Gen5
         int _tempMisses = MaxMisses; // no control until a first good temperature
         int _levelMisses, _writeFailures;
         bool _hot, _faulted, _owned;
-        byte _lastLevel;             // last fixed level chosen, for the deadband
+        byte _lastLevel;             // last level chosen, for the deadband
         byte _heldFor, _held;        // what the firmware kept after we asked for _heldFor
         string _reason;
 
@@ -34,6 +34,17 @@ namespace ThinkPadT14Gen5
         public float? Wanted { get; private set; }
         public int? Temperature { get; private set; }
         public bool Suspended { get; set; }
+
+        /// <summary>True while the request is really applied, false while the firmware is in charge.</summary>
+        public bool Active { get; private set; }
+
+        /// <summary>Take responsibility for a fixed level left behind by an earlier crash, so the next tick releases it.</summary>
+        public void AdoptLeftover()
+        {
+            if (!_fan.TryReadLevel(out byte level) || FanRegisters.IsAuto(level)) return;
+            _log("found the fan at fixed level 0x" + level.ToString("X2") + ", taking over");
+            _owned = true;
+        }
 
         public void Request(float percent)
         {
@@ -55,7 +66,7 @@ namespace ThinkPadT14Gen5
             string blocked =
                 Wanted == null ? "" :
                 _faulted ? "EC errors" :
-                Suspended ? "sleep" :
+                Suspended ? "sleep or display off" :
                 _hot ? "CPU at " + HotC + " C or more" :
                 _tempMisses >= MaxMisses ? "no temperature reading" :
                 _veto();
@@ -67,6 +78,7 @@ namespace ThinkPadT14Gen5
                 _reason = blocked;
             }
 
+            Active = blocked == null;
             if (blocked != null)
             {
                 if (_owned) Release();
@@ -87,6 +99,7 @@ namespace ThinkPadT14Gen5
         public bool Reset()
         {
             Wanted = null;
+            Active = false;
             return Release();
         }
 
@@ -124,12 +137,13 @@ namespace ThinkPadT14Gen5
             Release();
         }
 
-        /// <summary>100 % is full speed; below that seven equal steps with a small deadband.</summary>
-        internal byte LevelFor(float percent)
+        /// <summary>100 % is full speed, below that seven equal steps. The deadband stops flapping between neighbours.</summary>
+        byte LevelFor(float percent)
         {
-            if (percent >= 99.5f) return FanRegisters.FullSpeed;
+            if (percent >= 99.5f || (_lastLevel == FanRegisters.FullSpeed && percent > 100 - Deadband))
+                return _lastLevel = FanRegisters.FullSpeed;
             const float step = 100f / 7;
-            if (_lastLevel != 0 && percent > (_lastLevel - 1) * step - Deadband && percent < _lastLevel * step + Deadband)
+            if (_lastLevel != 0 && _lastLevel != FanRegisters.FullSpeed && percent > (_lastLevel - 1) * step - Deadband && percent < _lastLevel * step + Deadband)
                 return _lastLevel;
             _lastLevel = (byte)Math.Max(1, Math.Min(7, 1 + (int)(percent / step)));
             return _lastLevel;

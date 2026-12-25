@@ -1,10 +1,9 @@
 <Project>
   <PropertyGroup>
-    <Version>0.3.0</Version>
+    <Version>0.3.1</Version>
     <LangVersion>9</LangVersion>
+    <RootNamespace>ThinkPadT14Gen5</RootNamespace>
     <DebugType>none</DebugType>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <!-- FanControl.Plugins.dll is not redistributable, so it comes from your own installation. -->
-    <FanControlDir Condition="'$(FanControlDir)' == ''">$(MSBuildProgramFiles32)\FanControl</FanControlDir>
   </PropertyGroup>
 </Project>

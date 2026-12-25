@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../shared/shared.props" />
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../plugin/Ec.cs;../plugin/Governor.cs;../plugin/Native.cs" />
+    <Compile Include="../plugin/Governor.cs" LinkBase="plugin" />
   </ItemGroup>
 </Project>

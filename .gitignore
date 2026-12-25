@@ -1,8 +1,10 @@
 bin/
 obj/
+dist/
 .vs/
 *.user
-dist/
+verify.log
+
+# firmware table dumps
 *.dat
 *.dsl
-verify.log

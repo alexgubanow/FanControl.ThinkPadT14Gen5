@@ -1,79 +1,72 @@
 # FanControl.ThinkPadT14Gen5
 
-[FanControl](https://github.com/Rem0o/FanControl.Releases) plugin for the **Intel ThinkPad T14 Gen 5** (machine types 21ML and 21MM): fan speed, CPU temperature and fan control through the embedded controller (EC).
+[FanControl](https://github.com/Rem0o/FanControl.Releases) plugin for the **Intel ThinkPad T14 Gen 5** (machine types 21ML and 21MM). It adds the fan speed, the CPU temperature and a fan control.
 
 > [!WARNING]
-> **Work in progress, tested on one laptop.** Version 0.3 passed the hardware test below, but sleep and longer everyday use are not proven yet. There is no release. It is read-only until the test has passed on your machine. Do not use 0.2.x, see below.
+> **Work in progress.** Tested on one laptop. Sleep and longer everyday use are not proven yet, and there is no release. The plugin writes to the laptop's embedded controller (EC): use it at your own risk.
 
-## Which EC interface
+## Install
 
-ThinkPads expose the EC on two port pairs:
+You need Windows 11, FanControl, a current [PawnIO](https://pawnio.eu) (`winget install namazso.PawnIO`) and the .NET SDK 10 or later.
 
-| Ports | Used by |
-|---|---|
-| `0x62` / `0x66` | Windows' ACPI driver, including battery status |
-| `0x1600` / `0x1604` | A separate ThinkPad window that takes the same commands |
-
-**Up to 0.2.1 this plugin used `0x62`/`0x66`.** That was a mistake: Windows does not share those ports, so transactions could mix. The test laptop logged ACPI event 15 ("The embedded controller (EC) returned data when none was requested") at the plugin's first reads, and later lost sight of its battery for a while. The battery fault was not proven to come from the plugin.
-
-**Since 0.3 it uses only `0x1600`/`0x1604`,** through PawnIO's signed `LpcThinkpadEC` module, with no fallback to the old pair. [coreboot](https://github.com/coreboot/coreboot/blob/main/src/mainboard/lenovo/x230/smihandler.c) uses this window on ThinkPads "to prevent races with userspace", and [TPFanCtrl2](https://github.com/Shuzhengz/TPFanCtrl2) tries it first. This laptop's DSDT reserves the port range.
-
-Test result on 21MMS42N00 (25 Dec 2026, `verify.ps1`): about 492,000 register reads through the window with none bad, while Windows read the battery 8,636 times without a dropout or an implausible value. After the controlling process was killed at full speed, the watchdog restored firmware auto in 0.2 s.
-
-An earlier run, started with the fan stopped, had 1,739 bad rounds out of 225,795. The cause is not confirmed; implausible RPM values while the fan spins up are the best guess.
-
-Still open: sleep, longer use, and whether Lenovo's own software or firmware uses the window too.
-
-## Build and install
-
-Needs Windows 11, FanControl, an up-to-date PawnIO and the .NET SDK 10 or later. `FanControl.Plugins.dll` is taken from your FanControl installation because its licence does not allow redistribution.
+Run as administrator:
 
 ```powershell
-.\build.ps1            # test and build into dist\
-.\build.ps1 -Install   # the same, then copy to FanControl\Plugins (as administrator, FanControl closed)
-```
-
-If FanControl is installed elsewhere, add `-FanControlDir "D:\Apps\FanControl"`. If scripts are blocked, run `powershell -ExecutionPolicy Bypass -File .\build.ps1`.
-
-## Test and enable control
-
-The plugin is read-only until it has been tested on your laptop: the control card is there but does nothing. This builds, installs and tests it, and enables control only if everything passes (as administrator, about 2 minutes):
-
-```powershell
+git clone https://github.com/alexgubanow/FanControl.ThinkPadT14Gen5
+cd FanControl.ThinkPadT14Gen5
 powershell -ExecutionPolicy Bypass -File .\verify.ps1
 ```
 
-It reads the EC window as fast as it can while Windows keeps reading battery and temperature from the same EC, and fails if the battery disappears, a value is implausible or Windows logs an EC error. Then it runs the fan at full speed, kills the controlling process and checks that the watchdog restores firmware auto.
+This builds and installs the plugin, tests it on your laptop for about 2 minutes, and turns fan control on only if everything passes. The fan gets loud for a few seconds. If FanControl is not in `Program Files (x86)`, add `-FanControlDir "D:\Apps\FanControl"`.
 
-Control is enabled by the file `T14Fan.enable-control` next to the plugin DLL. Delete it and restart FanControl to go back to read-only.
+The test reads the EC as fast as it can while Windows reads battery and temperature from it, and fails if the battery disappears or a value is wrong. Then it runs the fan at full speed, kills the controlling process and checks that the fan goes back to auto.
 
-## Safeguards
+**Turn control off:** delete `T14Fan.enable-control` from FanControl's `Plugins` folder and restart FanControl. The plugin then only reads.
 
-At start the plugin checks the machine type and that level, temperature and RPM look plausible. Otherwise it stays off.
+**Uninstall:** exit FanControl and delete `FanControl.ThinkPadT14Gen5.dll`, `T14FanWatchdog.exe` and `T14Fan.enable-control` from the same folder.
 
-With control enabled, the fan goes back to firmware auto:
+To only build and run the simulated tests, use `build.ps1`.
+
+## Fan levels
+
+The fan has seven fixed levels, spread evenly over 0-99 %, and full speed at 100 %. 0 % is level 1: the plugin never switches the fan off. Firmware auto does stop it at times.
+
+## When the firmware takes over
 
 - at 92 °C, until the CPU is down to 82 °C
-- on sleep, on exit and when the control is switched off
-- when the temperature cannot be read, or writes to the fan level do not stick
-- when `T14FanWatchdog.exe` is not running
+- when the display is off or the laptop sleeps
+- when FanControl exits or the control is switched off
+- when the temperature cannot be read, or the fan does not accept a level
+- when FanControl crashes, or hangs for 10 seconds: `T14FanWatchdog.exe`, a separate process, does this. Killing the whole process tree kills it too; a fan left at a fixed level is released at the next start.
 
-The watchdog is a separate process that restores auto if FanControl crashes, or hangs for 10 seconds. Killing the whole process tree kills it too.
+The plugin stays off on other machine types, or if level, temperature and RPM do not look plausible.
 
-Fan levels are 1-7, and full speed at 100 %. 0 % is level 1: the plugin never switches the fan off.
+## How it reaches the EC
 
-## Registers
+ThinkPads have two EC interfaces that take the same commands. Windows uses ports `0x62`/`0x66`, for battery status among other things. This plugin uses only the other one, `0x1600`/`0x1604`, so the two do not mix. coreboot [does the same](https://github.com/coreboot/coreboot/blob/main/src/mainboard/lenovo/x230/smihandler.c) on older ThinkPads. Whether Lenovo's own software or firmware also uses it is not known.
 
-From the DSDT of 21MMS42N00, BIOS N47ET32W (1.21).
+Registers, from the DSDT of 21MMS42N00 with BIOS N47ET32W (1.21):
 
 | Offset | DSDT name | Meaning |
 |---|---|---|
 | `0x2F` | `HFSP` | Fan level: `0x01`-`0x07` fixed, `0x40` full speed, bit 7 auto (normally `0x80`) |
-| `0x78` | `TMP0` | CPU temperature in °C, used by the ACPI thermal zone |
+| `0x78` | `TMP0` | CPU temperature in °C |
 | `0x84`, `0x85` | `HSPD` | Fan RPM, 16-bit little endian |
 
-## Third-party files
+## Code
 
-`third_party/LpcThinkpadEC.bin` is the unmodified signed module from [PawnIO.Modules 0.2.12](https://github.com/namazso/PawnIO.Modules/releases/tag/0.2.12), licensed under LGPL-2.1 ([text](third_party/LpcThinkpadEC.LICENSE.txt), [source](https://github.com/namazso/PawnIO.Modules/blob/0.2.12/LpcThinkpadEC.p)). It is embedded in both binaries.
+| Folder | Content |
+|---|---|
+| `shared` | EC access and registers, compiled into every program |
+| `plugin` | The FanControl plugin |
+| `watchdog` | Restores auto if FanControl dies |
+| `verify` | The hardware test |
+| `test` | Tests against a simulated EC |
+
+`FanControl.Plugins.dll` comes from your FanControl installation, because its licence does not allow redistribution.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). `third_party/LpcThinkpadEC.bin` is the unmodified signed module from [PawnIO.Modules 0.2.12](https://github.com/namazso/PawnIO.Modules/releases/tag/0.2.12), under [LGPL-2.1](third_party/LpcThinkpadEC.LICENSE.txt) ([source](https://github.com/namazso/PawnIO.Modules/blob/0.2.12/LpcThinkpadEC.p)). It is embedded in the binaries.
 
 Not affiliated with Lenovo, FanControl or PawnIO.

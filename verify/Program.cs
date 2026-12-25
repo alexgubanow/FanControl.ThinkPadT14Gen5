@@ -31,13 +31,11 @@ namespace ThinkPadT14Gen5
                     var fan = new FanRegisters(ec);
                     if (args.Length == 1 && args[0] == "hold") return Hold(fan, ecLock);
 
-                    bool good = false;
-                    string seen = "EC mutex busy";
-                    ecLock.Run(1000, () => good = fan.LooksRight(out seen));
+                    bool good = fan.WaitUntilPlausible(ecLock, out string seen);
                     Console.WriteLine("Start: " + seen);
                     if (!good) { Console.WriteLine("FAILED: unexpected register values"); return 1; }
 
-                    Stress(fan, ec, ecLock);
+                    Stress(ec, ecLock);
                     if (Failures.Count == 0)
                     {
                         try { Watchdog(fan, ecLock); }
@@ -54,7 +52,7 @@ namespace ThinkPadT14Gen5
             return Failures.Count == 0 ? 0 : 1;
         }
 
-        static void Stress(FanRegisters fan, Ec ec, EcLock ecLock)
+        static void Stress(Ec ec, EcLock ecLock)
         {
             Console.WriteLine();
             Console.WriteLine("1. EC window reads, alone and while Windows reads the battery (about 70 s)");
@@ -109,7 +107,7 @@ namespace ThinkPadT14Gen5
             var registers = new[] { FanRegisters.Level, FanRegisters.Temperature, FanRegisters.RpmHigh, FanRegisters.RpmLow };
             var values = registers.ToDictionary(r => r, r => new SortedDictionary<byte, int>());
             var timeouts = new SortedDictionary<string, int>();
-            int reads = 0, bad = 0, lockMisses = 0, lastTemperature = -1;
+            int reads = 0, bad = 0, badRpm = 0, lockMisses = 0, lastTemperature = -1;
             var clock = Stopwatch.StartNew();
             while (clock.Elapsed.TotalSeconds < seconds)
             {
@@ -128,7 +126,7 @@ namespace ThinkPadT14Gen5
                         values[register].TryGetValue(value, out int seen);
                         values[register][value] = seen + 1;
                         if (register == FanRegisters.Level && !FanRegisters.IsAuto(value)) bad++;
-                        if (register == FanRegisters.RpmHigh && value << 8 > FanRegisters.MaxPlausibleRpm) bad++;
+                        if (register == FanRegisters.RpmHigh && value << 8 > FanRegisters.MaxPlausibleRpm) badRpm++;
                         if (register == FanRegisters.Temperature)
                         {
                             if (value < 5 || value > 120 || (lastTemperature >= 0 && Math.Abs(value - lastTemperature) > 25)) bad++;
@@ -139,12 +137,13 @@ namespace ThinkPadT14Gen5
                 if (!locked) lockMisses++;
                 if (pauseMs > 0) Thread.Sleep(pauseMs);
             }
-            Console.WriteLine("   " + name + ": " + reads + " reads, " + bad + " bad" + (lockMisses > 0 ? ", " + lockMisses + " lock misses" : ""));
+            Console.WriteLine("   " + name + ": " + reads + " reads, " + bad + " bad, " + badRpm + " implausible RPM" + (lockMisses > 0 ? ", " + lockMisses + " lock misses" : ""));
             foreach (var t in timeouts) Console.WriteLine("      timeout " + t.Key + ": " + t.Value);
             foreach (byte register in registers)
                 Console.WriteLine("      0x" + register.ToString("X2") + ": " + string.Join(" ",
                     values[register].OrderByDescending(v => v.Value).Take(24).Select(v => v.Key.ToString("X2") + "x" + v.Value)));
             if (bad > 0) Fail("bad EC window reads (" + name + ")");
+            if (badRpm > 0) Fail("implausible RPM values (" + name + "). If the fan was just starting, run the test again");
         }
 
         static void Watchdog(FanRegisters fan, EcLock ecLock)
