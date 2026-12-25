@@ -133,7 +133,7 @@ namespace ThinkPadT14Gen5
             rig.Tick();
 
             rig.Governor.Suspended = true;
-            Check("sleep: auto at once", rig.Governor.Release() && rig.Ec.Level == FanRegisters.Auto);
+            Check("sleep: auto at once", rig.Governor.Release() && rig.Ec.Level == FanRegisters.Auto && !rig.Governor.Active);
             Check("no control while asleep", rig.Tick() == FanRegisters.Auto);
             rig.Governor.Suspended = false;
             Check("control again after sleep", rig.Tick() == 2);

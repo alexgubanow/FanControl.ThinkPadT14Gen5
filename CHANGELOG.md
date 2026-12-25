@@ -2,6 +2,10 @@
 
 No version has been released. All testing was done on one 21MMS42N00.
 
+## 0.3.2
+
+- Log the hand-back at the moment the display turns off or the laptop sleeps, so it can be checked afterwards.
+
 ## 0.3.1
 
 - Fix: hand the fan back when the display turns off, not only on the suspend message. In Modern Standby Windows freezes both the plugin and the watchdog, so a missed message would have left the fan at a fixed level during sleep.

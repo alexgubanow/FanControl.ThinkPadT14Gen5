@@ -92,7 +92,7 @@ namespace ThinkPadT14Gen5
         {
             if (!_owned) return true;
             bool ok = _fan.RestoreAuto(5);
-            if (ok) { _owned = false; _lastLevel = 0; _heldFor = 0; }
+            if (ok) { _owned = Active = false; _lastLevel = 0; _heldFor = 0; }
             return ok;
         }
 

@@ -154,7 +154,11 @@ namespace ThinkPadT14Gen5
             {
                 if (_governor == null) return;
                 _governor.Suspended = sleeping;
-                if (sleeping) Guarded(500, () => _governor.Release());
+                if (!sleeping) return;
+                bool wasActive = _governor.Active, done = false;
+                Guarded(500, () => done = _governor.Release());
+                // Logged here, because Windows may freeze the process before the next update.
+                if (wasActive) Log("sleep or display off: " + (done ? "fan handed back to the firmware" : "hand-back NOT confirmed"));
             }
         }
 
