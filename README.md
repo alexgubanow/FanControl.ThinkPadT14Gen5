@@ -1,5 +1,14 @@
 # FanControl.ThinkPadT14Gen5
 
+> [!CAUTION]
+> **Work in progress. Do not install this.** It conflicts with Windows on the laptop's embedded controller (EC), and that is not solved. There is no release.
+>
+> - Windows and this plugin use the same EC ports, and Windows' ACPI driver cannot be locked out. On the test machine, Windows logged ACPI event 15 ("The embedded controller (EC) returned data when none was requested") within seconds of the plugin's first reads. That version only read registers.
+> - On the evening it was developed, Windows stopped detecting the battery while the plugin was probably running. The battery came back later. The cause is not proven, but the plugin is the main suspect.
+> - In a simulation, badly timed collisions gave Windows wrong values and sent bytes to the wrong EC registers, even when the plugin was only reading.
+>
+> Already installed it? Exit FanControl, delete `FanControl.ThinkPadT14Gen5.dll` and `T14FanWatchdog.exe` from FanControl's `Plugins` folder, then shut the laptop down fully.
+
 [FanControl](https://github.com/Rem0o/FanControl.Releases) plugin for the **Intel ThinkPad T14 Gen 5** (machine types 21ML and 21MM). It adds:
 
 - fan speed (RPM)
@@ -8,9 +17,9 @@
 
 It talks to the embedded controller (EC) through [PawnIO](https://pawnio.eu) and its signed `LpcACPIEC` module.
 
-> **Use at your own risk.** This writes to the laptop's embedded controller. It has been run on one machine: 21MMS42N00, Core Ultra 5 125H, BIOS N47ET32W (1.21). It stays off on other machine types. Do not remove that check without verifying the registers in your own DSDT.
+It writes to the EC and has been run on one machine: 21MMS42N00, Core Ultra 5 125H, BIOS N47ET32W (1.21). It stays off on other machine types. Do not remove that check without verifying the registers in your own DSDT.
 
-## Build and install
+## Build and install (development only)
 
 Needs Windows 11, FanControl, PawnIO and the .NET SDK 10 or later. `FanControl.Plugins.dll` is taken from your FanControl installation because its licence does not allow redistribution.
 
@@ -32,11 +41,12 @@ The plugin sets the fan back to firmware auto:
 
 The watchdog is a separate process that restores auto if FanControl crashes, or hangs for 10 seconds. To test it, set the control to 100 %, run `Stop-Process -Name FanControl -Force` as administrator, and listen for the fan slowing down.
 
-The fan is never switched off by the plugin: 0 % is level 1. Firmware auto does stop it when the laptop is cool.
+The fan is never switched off by the plugin: 0 % is level 1.
 
 ## Known limits
 
-- Windows' own ACPI driver uses the same EC ports and does not take part in the `Access_EC` mutex, so a transaction can collide with one of its own. Writes happen only when the level has to change, which keeps this rare but not impossible.
+- **Unsolved: EC collisions with Windows.** Windows' ACPI driver uses the same ports and ignores the `Access_EC` mutex, so either side can get wrong data or write to the wrong register. The plugin makes about five EC reads a second. Polling less often would lower the odds, not remove the problem.
+- No Lenovo or WMI interface for a custom fan curve was found in this machine's firmware tables.
 - Killing the whole process tree also kills the watchdog. Start FanControl again and switch the control on and off.
 - The firmware changes the fan level itself in some cooling modes. The plugin reapplies your setting on the next update.
 
