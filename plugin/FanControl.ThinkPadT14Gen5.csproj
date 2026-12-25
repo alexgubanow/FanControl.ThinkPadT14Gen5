@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <AssemblyName>FanControl.ThinkPadT14Gen5</AssemblyName>
+    <RootNamespace>ThinkPadT14Gen5</RootNamespace>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="FanControl.Plugins" HintPath="$(FanControlDir)/FanControl.Plugins.dll" Private="false" />
+    <EmbeddedResource Include="../third_party/LpcACPIEC.bin" LogicalName="LpcACPIEC.bin" />
+  </ItemGroup>
+  <Target Name="CheckFanControl" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(FanControlDir)/FanControl.Plugins.dll')"
+           Text="FanControl.Plugins.dll not found in '$(FanControlDir)'. Pass -p:FanControlDir=&lt;your FanControl folder&gt;." />
+  </Target>
+</Project>
