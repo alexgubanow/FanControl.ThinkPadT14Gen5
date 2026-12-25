@@ -3,13 +3,16 @@ using System.Collections.Generic;
 using ThinkPadT14Gen5;
 int fails=0; void Check(string n,bool ok){Console.WriteLine((ok?"ok   ":"FAIL ")+n);if(!ok)fails++;}
 SimEc Fresh(){var x=new SimEc();x.R[0x84]=0x87;x.R[0x85]=0x08;x.R[0x2F]=0x80;x.R[0x78]=50;return x;}
-(SimEc,Governor,List<string>,bool[]) Rig(){var x=Fresh();var log=new List<string>();var alive=new[]{true};return(x,new Governor(new FanRegisters(new Ec(x)),()=>alive[0],log.Add),log,alive);}
+(SimEc,Governor,List<string>,bool[]) Rig(){var x=Fresh();var log=new List<string>();var alive=new[]{true};return(x,new Governor(new FanRegisters(new Ec(x)),()=>alive[0]?null:"watchdog not running",log.Add),log,alive);}
 
 var e=Fresh();var f=new FanRegisters(new Ec(e));
 Check("rpm 2183",f.TryReadRpm(out int r)&&r==2183);
 e.R[0x84]=e.R[0x85]=0xFF;Check("0xFFFF rejected",!f.TryReadRpm(out r));
 e.R[0x84]=0xFF;e.R[0x85]=0x0B;e.CarryAfter=e.Reads+2;Check("carry mid-read retried",f.TryReadRpm(out r)&&r==0x0C00);
-var s=Fresh();s.Pending=true;Check("foreign reply not eaten",!new Ec(s).TryRead(0x84,out _)&&s.Pending&&s.Commands.Count==0);
+var s=Fresh();s.Pending=true;Check("own leftover byte dropped once, then reads",new Ec(s).TryRead(0x84,out byte lo)&&lo==0x87);
+Check("registers look right",new FanRegisters(new Ec(Fresh())).LooksRight(out _));
+s=Fresh();s.R[0x78]=0xFF;Check("wrong registers refused",!new FanRegisters(new Ec(s)).LooksRight(out _));
+{var ro=Fresh();var gg=new Governor(new FanRegisters(new Ec(ro)),()=>"read-only",_=>{});gg.Request(100);for(int i=0;i<5;i++)gg.Tick();gg.Reset();Check("read-only never writes",ro.Writes.Count==0&&!ro.Commands.Contains(0x81));}
 Check("dead EC times out",!new Ec(new SimEc{Dead=true}).TryRead(0x84,out _));
 e=Fresh();f=new FanRegisters(new Ec(e));bool any=false;
 for(int v=0;v<256;v++)if(v!=0x80&&v!=0x40&&!(v>=1&&v<=7))any|=f.TrySetLevel((byte)v);
@@ -48,10 +51,10 @@ class SimEc:IEcPorts{
  public byte[] R=new byte[256];public List<byte> Commands=new();public List<(byte reg,byte val)> Writes=new();
  public bool Pending,Dead,IgnoreWrites;public byte StickOnce;public int CarryAfter=-1,Reads,Clamp=255;
  byte o,cmd,reg;int stage,busy;
- public byte Read(byte p){if(p==0x66){if(Dead)return 2;if(busy>0){busy--;return 2;}return(byte)(Pending?1:0);}if(p!=0x62)throw new Exception("port");Pending=false;return o;}
- public void Write(byte p,byte v){if(busy>0||Pending||Dead)throw new Exception("protocol violation");busy=3;
-  if(p==0x66){Commands.Add(v);if(v!=0x80&&v!=0x81)throw new Exception("command");cmd=v;stage=1;return;}
-  if(p!=0x62||stage==0)throw new Exception("port");
+ public byte Read(ushort p){if(p==0x1604){if(Dead)return 2;if(busy>0){busy--;return 2;}return(byte)(Pending?1:0);}if(p!=0x1600)throw new Exception("port");Pending=false;return o;}
+ public void Write(ushort p,byte v){if(busy>0||Pending||Dead)throw new Exception("protocol violation");busy=3;
+  if(p==0x1604){Commands.Add(v);if(v!=0x80&&v!=0x81)throw new Exception("command");cmd=v;stage=1;return;}
+  if(p!=0x1600||stage==0)throw new Exception("port");
   if(stage==1){reg=v;if(cmd==0x81){stage=2;return;}stage=0;o=R[v];Pending=true;if(++Reads==CarryAfter){R[0x84]=0;R[0x85]=0x0C;}return;}
   stage=0;Writes.Add((reg,v));if(StickOnce!=0){R[reg]=StickOnce;StickOnce=0;}else if(!IgnoreWrites)R[reg]=v<=7&&v>Clamp?(byte)Clamp:v;}
 }

@@ -4,6 +4,7 @@ namespace ThinkPadT14Gen5
 {
     /// <summary>
     /// Decides once per tick what the fan level should be. Any doubt means firmware auto.
+    /// The veto returns a reason not to control the fan, or null.
     /// While nothing is requested it never writes to the EC.
     /// </summary>
     public sealed class Governor
@@ -13,7 +14,7 @@ namespace ThinkPadT14Gen5
         const float Deadband = 2f;
 
         readonly FanRegisters _fan;
-        readonly Func<bool> _watchdogAlive;
+        readonly Func<string> _veto;
         readonly Action<string> _log;
 
         int _tempMisses = MaxMisses; // no control until a first good temperature
@@ -23,10 +24,10 @@ namespace ThinkPadT14Gen5
         byte _heldFor, _held;        // what the firmware kept after we asked for _heldFor
         string _reason;
 
-        public Governor(FanRegisters fan, Func<bool> watchdogAlive, Action<string> log)
+        public Governor(FanRegisters fan, Func<string> veto, Action<string> log)
         {
             _fan = fan;
-            _watchdogAlive = watchdogAlive;
+            _veto = veto;
             _log = log;
         }
 
@@ -57,7 +58,7 @@ namespace ThinkPadT14Gen5
                 Suspended ? "sleep" :
                 _hot ? "CPU at " + HotC + " C or more" :
                 _tempMisses >= MaxMisses ? "no temperature reading" :
-                !_watchdogAlive() ? "watchdog not running" : null;
+                _veto();
 
             if (blocked != _reason)
             {

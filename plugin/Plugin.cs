@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using FanControl.Plugins;
 
 namespace ThinkPadT14Gen5
@@ -6,6 +7,7 @@ namespace ThinkPadT14Gen5
     public sealed class ThinkPadPlugin : IPlugin2
     {
         const int MissesBeforeBlank = 5;
+        const string EnableFile = "T14Fan.enable-control";
 
         readonly object _gate = new object(); // FanControl's thread, the UI and sleep callbacks
         readonly IPluginLogger _logger;
@@ -43,7 +45,13 @@ namespace ThinkPadT14Gen5
             {
                 _lock = new EcLock();
                 _ports = new PawnIoEcPorts();
-                _fan = new FanRegisters(new Ec(_ports));
+                var fan = new FanRegisters(new Ec(_ports));
+                bool good = false;
+                string seen = "EC mutex busy";
+                _lock.Run(1000, () => good = fan.LooksRight(out seen));
+                if (!good) throw new InvalidOperationException("unexpected register values: " + seen);
+                _fan = fan;
+                Log("EC window 0x1600: " + seen);
             }
             catch (Exception e)
             {
@@ -53,11 +61,19 @@ namespace ThinkPadT14Gen5
             }
             try
             {
-                _watchdog = new WatchdogLink();
-                var watchdog = _watchdog;
-                _governor = new Governor(_fan, () => watchdog.Alive, Log);
-                _sleep = new SleepNotifier(OnSleep);
-                Log("ready with control on " + product);
+                string folder = Path.GetDirectoryName(typeof(ThinkPadPlugin).Assembly.Location);
+                if (File.Exists(Path.Combine(folder, EnableFile)))
+                {
+                    var watchdog = _watchdog = new WatchdogLink();
+                    _governor = new Governor(_fan, () => watchdog.Alive ? null : "watchdog not running", Log);
+                    _sleep = new SleepNotifier(OnSleep);
+                    Log("ready with control on " + product);
+                }
+                else
+                {
+                    _governor = new Governor(_fan, () => "read-only, no " + EnableFile + " next to the plugin", Log);
+                    Log("ready, read-only, on " + product);
+                }
             }
             catch (Exception e)
             {
@@ -88,7 +104,7 @@ namespace ThinkPadT14Gen5
                     if (_governor == null) return;
                     _governor.Tick();
                     _temperature.Value = _governor.Temperature;
-                    _watchdog.Beat(); // only after a completed tick
+                    _watchdog?.Beat(); // only after a completed tick
                 });
                 if (ok) { _rpm.Value = rpm; _misses = 0; }
                 else if (++_misses >= MissesBeforeBlank) _rpm.Value = null;

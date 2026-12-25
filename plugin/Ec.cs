@@ -2,17 +2,21 @@ using System.Diagnostics;
 
 namespace ThinkPadT14Gen5
 {
-    /// <summary>Raw access to the two ACPI EC ports.</summary>
+    /// <summary>Port access to the ThinkPad EC window at 0x1600.</summary>
     public interface IEcPorts
     {
-        byte Read(byte port);
-        void Write(byte port, byte value);
+        byte Read(ushort port);
+        void Write(ushort port, byte value);
     }
 
-    /// <summary>ACPI EC register access (ACPI spec, "Embedded Controller Interface").</summary>
+    /// <summary>
+    /// EC register access through the ThinkPad window: the ACPI EC command set on 0x1600 (data) and
+    /// 0x1604 (status, command). Windows uses the separate pair 0x62/0x66, which is never touched here.
+    /// coreboot uses this pair for the same reason (src/mainboard/lenovo/x230/smihandler.c).
+    /// </summary>
     public sealed class Ec
     {
-        const byte Data = 0x62, Command = 0x66;
+        const ushort Data = 0x1600, Command = 0x1604;
         const byte OutputFull = 0x01, InputFull = 0x02;
         const byte ReadCommand = 0x80, WriteCommand = 0x81;
         const int TimeoutMs = 25;
@@ -24,9 +28,7 @@ namespace ThinkPadT14Gen5
         public bool TryRead(byte register, out byte value)
         {
             value = 0;
-            // Both buffers must be empty. A full output buffer is somebody else's
-            // answer (normally Windows' ACPI driver), so wait instead of eating it.
-            if (!Wait(InputFull | OutputFull, 0)) return false;
+            if (!Idle()) return false;
             _ports.Write(Command, ReadCommand);
             if (!Wait(InputFull, 0)) return false;
             _ports.Write(Data, register);
@@ -38,7 +40,7 @@ namespace ThinkPadT14Gen5
         /// <summary>Internal on purpose: only FanRegisters.TrySetLevel uses it.</summary>
         internal bool TryWrite(byte register, byte value)
         {
-            if (!Wait(InputFull | OutputFull, 0)) return false;
+            if (!Idle()) return false;
             _ports.Write(Command, WriteCommand);
             // An answer appearing during a write means another transaction got mixed in: abandon.
             if (!Wait(InputFull | OutputFull, 0)) return false;
@@ -46,6 +48,18 @@ namespace ThinkPadT14Gen5
             if (!Wait(InputFull | OutputFull, 0)) return false;
             _ports.Write(Data, value);
             return Wait(InputFull, 0);
+        }
+
+        /// <summary>
+        /// Ready for a command. A byte still waiting after the timeout is left over from an abandoned
+        /// transaction on this window: drop it once, or every later access would fail.
+        /// </summary>
+        bool Idle()
+        {
+            if (Wait(InputFull | OutputFull, 0)) return true;
+            if ((_ports.Read(Command) & (InputFull | OutputFull)) != OutputFull) return false;
+            _ports.Read(Data);
+            return Wait(InputFull | OutputFull, 0);
         }
 
         bool Wait(int mask, int wanted)
@@ -99,6 +113,14 @@ namespace ThinkPadT14Gen5
             bool ok = _ec.TryRead(Temperature, out byte raw);
             celsius = raw;
             return ok && raw >= 5 && raw <= 120; // 0x80 means "no sensor"
+        }
+
+        /// <summary>Do these offsets look like fan registers on this interface? Checked before anything else.</summary>
+        public bool LooksRight(out string seen)
+        {
+            bool level = TryReadLevel(out byte l), temperature = TryReadTemperature(out int t), rpm = TryReadRpm(out int r);
+            seen = "level " + (level ? "0x" + l.ToString("X2") : "?") + ", " + (temperature ? t + " C" : "no temperature") + ", " + (rpm ? r + " rpm" : "no rpm");
+            return level && temperature && rpm && (IsAuto(l) || l == FullSpeed || l <= MaxLevel);
         }
 
         public bool TryReadLevel(out byte level) => _ec.TryRead(Level, out level);

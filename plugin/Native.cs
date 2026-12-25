@@ -7,7 +7,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace ThinkPadT14Gen5
 {
-    /// <summary>EC ports through PawnIO's signed LpcACPIEC module (only allows 0x62 and 0x66).</summary>
+    /// <summary>EC ports through PawnIO's signed LpcThinkpadEC module (only allows 0x1600-0x161F, only loads on ThinkPads).</summary>
     sealed class PawnIoEcPorts : IEcPorts, IDisposable
     {
         const uint LoadBinary = 0xA1B22084, Execute = 0xA1B22104;
@@ -28,20 +28,20 @@ namespace ThinkPadT14Gen5
             {
                 int error = Marshal.GetLastWin32Error();
                 _device.Dispose();
-                throw new Win32Exception(error, "PawnIO refused the LpcACPIEC module");
+                throw new Win32Exception(error, "PawnIO refused the LpcThinkpadEC module");
             }
         }
 
-        public byte Read(byte port)
+        public byte Read(ushort port)
         {
-            _readIn[NameLength] = port;
+            SetPort(_readIn, port);
             Call(_readIn, _out, 8);
             return _out[0];
         }
 
-        public void Write(byte port, byte value)
+        public void Write(ushort port, byte value)
         {
-            _writeIn[NameLength] = port;
+            SetPort(_writeIn, port);
             _writeIn[NameLength + 8] = value;
             Call(_writeIn, null, 0);
         }
@@ -55,6 +55,12 @@ namespace ThinkPadT14Gen5
             if (got < expected) throw new IOException("Short reply from PawnIO");
         }
 
+        static void SetPort(byte[] request, ushort port)
+        {
+            request[NameLength] = (byte)port;
+            request[NameLength + 1] = (byte)(port >> 8);
+        }
+
         static byte[] Request(string function, int cells)
         {
             var buffer = new byte[NameLength + cells * 8];
@@ -64,7 +70,7 @@ namespace ThinkPadT14Gen5
 
         static byte[] LoadModule()
         {
-            using (var stream = typeof(PawnIoEcPorts).Assembly.GetManifestResourceStream("LpcACPIEC.bin"))
+            using (var stream = typeof(PawnIoEcPorts).Assembly.GetManifestResourceStream("LpcThinkpadEC.bin"))
             using (var copy = new MemoryStream())
             {
                 stream.CopyTo(copy);

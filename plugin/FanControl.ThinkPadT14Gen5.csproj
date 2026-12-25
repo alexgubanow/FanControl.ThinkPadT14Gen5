@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="FanControl.Plugins" HintPath="$(FanControlDir)/FanControl.Plugins.dll" Private="false" />
-    <EmbeddedResource Include="../third_party/LpcACPIEC.bin" LogicalName="LpcACPIEC.bin" />
+    <EmbeddedResource Include="../third_party/LpcThinkpadEC.bin" LogicalName="LpcThinkpadEC.bin" />
   </ItemGroup>
   <Target Name="CheckFanControl" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(FanControlDir)/FanControl.Plugins.dll')"
