@@ -31,15 +31,17 @@ Needs Windows 11, FanControl, an up-to-date PawnIO and the .NET SDK 10 or later.
 
 If FanControl is installed elsewhere, add `-FanControlDir "D:\Apps\FanControl"`. If scripts are blocked, run `powershell -ExecutionPolicy Bypass -File .\build.ps1`.
 
-## Read-only first
+## Test and enable control
 
-By default the control card is there but does nothing, and nothing is written to EC registers. Use the laptop like that for a while, then look for new EC warnings:
+The plugin is read-only until it has been tested on your laptop: the control card is there but does nothing. This builds, installs and tests it, and enables control only if everything passes (as administrator, about 2 minutes):
 
 ```powershell
-Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='ACPI'; Id=13,15; StartTime=(Get-Date).AddDays(-1)}
+powershell -ExecutionPolicy Bypass -File .\verify.ps1
 ```
 
-To enable control, create an empty file `T14Fan.enable-control` next to the plugin DLL and restart FanControl.
+It reads the EC window as fast as it can while Windows keeps reading battery and temperature from the same EC, and fails if the battery disappears, a value is implausible or Windows logs an EC error. Then it runs the fan at full speed, kills the controlling process and checks that the watchdog restores firmware auto.
+
+Control is enabled by the file `T14Fan.enable-control` next to the plugin DLL. Delete it and restart FanControl to go back to read-only.
 
 ## Safeguards
 

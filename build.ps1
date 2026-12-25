@@ -17,6 +17,6 @@ if ($Install) {
     if (-not $admin) { throw 'Run as administrator to install.' }
     if (Get-Process FanControl, T14FanWatchdog -ErrorAction SilentlyContinue) { throw 'Close FanControl first (tray icon, Exit).' }
     New-Item -ItemType Directory -Force "$FanControlDir\Plugins" | Out-Null
-    Copy-Item dist\* "$FanControlDir\Plugins" -Force
+    Copy-Item dist\FanControl.ThinkPadT14Gen5.dll, dist\T14FanWatchdog.exe "$FanControlDir\Plugins" -Force
     Write-Host "Installed to $FanControlDir\Plugins"
 }
