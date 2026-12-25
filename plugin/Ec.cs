@@ -25,14 +25,17 @@ namespace ThinkPadT14Gen5
 
         public Ec(IEcPorts ports) { _ports = ports; }
 
+        /// <summary>Where the last failed read gave up, with the EC status byte. For diagnostics.</summary>
+        public string LastTimeout { get; private set; } = "";
+
         public bool TryRead(byte register, out byte value)
         {
             value = 0;
-            if (!Idle()) return false;
+            if (!Idle()) return TimedOut("before command");
             _ports.Write(Command, ReadCommand);
-            if (!Wait(InputFull, 0)) return false;
+            if (!Wait(InputFull, 0)) return TimedOut("after command");
             _ports.Write(Data, register);
-            if (!Wait(InputFull | OutputFull, OutputFull)) return false;
+            if (!Wait(InputFull | OutputFull, OutputFull)) return TimedOut("waiting for data");
             value = _ports.Read(Data);
             return true;
         }
@@ -60,6 +63,12 @@ namespace ThinkPadT14Gen5
             if ((_ports.Read(Command) & (InputFull | OutputFull)) != OutputFull) return false;
             _ports.Read(Data);
             return Wait(InputFull | OutputFull, 0);
+        }
+
+        bool TimedOut(string where)
+        {
+            LastTimeout = where + ", status 0x" + _ports.Read(Command).ToString("X2");
+            return false;
         }
 
         bool Wait(int mask, int wanted)

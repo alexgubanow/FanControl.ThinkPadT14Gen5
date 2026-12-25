@@ -14,7 +14,7 @@ namespace ThinkPadT14Gen5
     /// </summary>
     static class Program
     {
-        const int StressSeconds = 60, WindowsReaders = 3;
+        const int WindowsReaders = 3;
 
         static readonly object Gate = new object();
         static readonly List<string> Failures = new List<string>();
@@ -27,7 +27,8 @@ namespace ThinkPadT14Gen5
                 using (var ecLock = new EcLock())
                 using (var ports = new PawnIoEcPorts())
                 {
-                    var fan = new FanRegisters(new Ec(ports));
+                    var ec = new Ec(ports);
+                    var fan = new FanRegisters(ec);
                     if (args.Length == 1 && args[0] == "hold") return Hold(fan, ecLock);
 
                     bool good = false;
@@ -36,7 +37,7 @@ namespace ThinkPadT14Gen5
                     Console.WriteLine("Start: " + seen);
                     if (!good) { Console.WriteLine("FAILED: unexpected register values"); return 1; }
 
-                    Stress(fan, ecLock);
+                    Stress(fan, ec, ecLock);
                     if (Failures.Count == 0)
                     {
                         try { Watchdog(fan, ecLock); }
@@ -53,10 +54,10 @@ namespace ThinkPadT14Gen5
             return Failures.Count == 0 ? 0 : 1;
         }
 
-        static void Stress(FanRegisters fan, EcLock ecLock)
+        static void Stress(FanRegisters fan, Ec ec, EcLock ecLock)
         {
             Console.WriteLine();
-            Console.WriteLine("1. EC window and Windows battery reads together, " + StressSeconds + " s");
+            Console.WriteLine("1. EC window reads, alone and while Windows reads the battery (about 70 s)");
             DateTime started = DateTime.Now;
             Battery first = Battery.Read();
             if (first == null) { Fail("Windows shows no battery before the test"); return; }
@@ -64,6 +65,8 @@ namespace ThinkPadT14Gen5
 
             bool thermal = true;
             try { ReadThermalZone(); } catch (ManagementException) { thermal = false; Console.WriteLine("   (no Windows temperature query on this machine, battery only)"); }
+
+            Sample(ec, ecLock, "alone, full rate", 15, 0);
 
             var stop = new ManualResetEvent(false);
             int windowsReads = 0, missing = 0, odd = 0, wmiErrors = 0;
@@ -84,30 +87,64 @@ namespace ThinkPadT14Gen5
             }) { IsBackground = true }).ToList();
             readers.ForEach(t => t.Start());
 
-            int reads = 0, failed = 0;
-            var clock = Stopwatch.StartNew();
-            while (clock.Elapsed.TotalSeconds < StressSeconds)
-            {
-                bool ok = false;
-                ecLock.Run(500, () => ok = fan.TryReadTemperature(out _) && fan.TryReadRpm(out _)
-                    && fan.TryReadLevel(out byte level) && FanRegisters.IsAuto(level));
-                reads++;
-                if (!ok) failed++;
-            }
+            Sample(ec, ecLock, "with Windows, full rate", 30, 0);
+            Sample(ec, ecLock, "with Windows, slower", 25, 10);
             stop.Set();
             readers.ForEach(t => t.Join(10000));
 
             int events = CountEcEvents(started);
-            Console.WriteLine("   EC window: " + reads + " rounds, " + failed + " bad");
-            Console.WriteLine("   Windows:   " + windowsReads + " rounds, battery missing " + missing + ", odd " + odd + ", query errors " + wmiErrors);
+            Console.WriteLine("   Windows: " + windowsReads + " rounds, battery missing " + missing + ", odd " + odd + ", query errors " + wmiErrors);
             Console.WriteLine("   ACPI event 13/15 during the test: " + events);
 
-            if (failed > reads / 1000) Fail("EC window reads were unreliable");
             if (windowsReads < 100) Fail("too few Windows battery reads to judge");
             if (missing > 0) Fail("the battery disappeared during the test");
             if (odd > 0) Fail("Windows got implausible battery values");
             if (wmiErrors > 0) Fail("Windows battery or temperature queries failed");
             if (events > 0) Fail("Windows logged EC errors");
+        }
+
+        /// <summary>Reads each register on its own and reports exactly what went wrong, by register and raw value.</summary>
+        static void Sample(Ec ec, EcLock ecLock, string name, int seconds, int pauseMs)
+        {
+            var registers = new[] { FanRegisters.Level, FanRegisters.Temperature, FanRegisters.RpmHigh, FanRegisters.RpmLow };
+            var values = registers.ToDictionary(r => r, r => new SortedDictionary<byte, int>());
+            var timeouts = new SortedDictionary<string, int>();
+            int reads = 0, bad = 0, lockMisses = 0, lastTemperature = -1;
+            var clock = Stopwatch.StartNew();
+            while (clock.Elapsed.TotalSeconds < seconds)
+            {
+                bool locked = ecLock.Run(500, () =>
+                {
+                    foreach (byte register in registers)
+                    {
+                        reads++;
+                        if (!ec.TryRead(register, out byte value))
+                        {
+                            bad++;
+                            timeouts.TryGetValue(ec.LastTimeout, out int t);
+                            timeouts[ec.LastTimeout] = t + 1;
+                            continue;
+                        }
+                        values[register].TryGetValue(value, out int seen);
+                        values[register][value] = seen + 1;
+                        if (register == FanRegisters.Level && !FanRegisters.IsAuto(value)) bad++;
+                        if (register == FanRegisters.RpmHigh && value << 8 > FanRegisters.MaxPlausibleRpm) bad++;
+                        if (register == FanRegisters.Temperature)
+                        {
+                            if (value < 5 || value > 120 || (lastTemperature >= 0 && Math.Abs(value - lastTemperature) > 25)) bad++;
+                            else lastTemperature = value;
+                        }
+                    }
+                });
+                if (!locked) lockMisses++;
+                if (pauseMs > 0) Thread.Sleep(pauseMs);
+            }
+            Console.WriteLine("   " + name + ": " + reads + " reads, " + bad + " bad" + (lockMisses > 0 ? ", " + lockMisses + " lock misses" : ""));
+            foreach (var t in timeouts) Console.WriteLine("      timeout " + t.Key + ": " + t.Value);
+            foreach (byte register in registers)
+                Console.WriteLine("      0x" + register.ToString("X2") + ": " + string.Join(" ",
+                    values[register].OrderByDescending(v => v.Value).Take(24).Select(v => v.Key.ToString("X2") + "x" + v.Value)));
+            if (bad > 0) Fail("bad EC window reads (" + name + ")");
         }
 
         static void Watchdog(FanRegisters fan, EcLock ecLock)
