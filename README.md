@@ -12,7 +12,7 @@ It talks to the embedded controller (EC) through [PawnIO](https://pawnio.eu) and
 
 ## Build and install
 
-Needs Windows 11, FanControl, PawnIO and the .NET SDK 8 or later. `FanControl.Plugins.dll` is taken from your FanControl installation because its licence does not allow redistribution.
+Needs Windows 11, FanControl, PawnIO and the .NET SDK 10 or later. `FanControl.Plugins.dll` is taken from your FanControl installation because its licence does not allow redistribution.
 
 ```powershell
 .\build.ps1            # test and build into dist\
